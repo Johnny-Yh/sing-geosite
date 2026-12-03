@@ -27,16 +27,33 @@ import (
 
 var githubClient *github.Client
 
+type bearerAuthTransport struct {
+	token string
+	base  http.RoundTripper
+}
+
+func (t *bearerAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req2 := req.Clone(req.Context())
+	req2.Header.Set("Authorization", "Bearer "+t.token)
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(req2)
+}
+
 func init() {
-	accessToken, loaded := os.LookupEnv("ACCESS_TOKEN")
-	if !loaded {
+	accessToken := os.Getenv("ACCESS_TOKEN")
+	if accessToken == "" {
+		accessToken = os.Getenv("GITHUB_TOKEN")
+	}
+	if accessToken == "" {
 		githubClient = github.NewClient(nil)
 		return
 	}
-	transport := &github.BasicAuthTransport{
-		Username: accessToken,
-	}
-	githubClient = github.NewClient(transport.Client())
+	githubClient = github.NewClient(&http.Client{
+		Transport: &bearerAuthTransport{token: accessToken},
+	})
 }
 
 func fetch(from string) (*github.RepositoryRelease, error) {
